@@ -1,0 +1,262 @@
+-- Rayfield UI Loader
+local Rayfield = loadstring(game:HttpGet('https://raw.githubusercontent.com/Rayfield/Rayfield/main/Loader.lua'))()
+
+-- Services
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Camera = workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+
+-- Variables
+local aimbotEnabled = false
+local espEnabled = false
+local fullbrightEnabled = false
+local aimbotTeamCheck = false
+local fov = 90
+local smoothness = 0.15
+local aimPart = "Head"
+local espColor = Color3.new(1, 0, 0)
+local fullbrightConnection
+
+-- Create Window
+local Window = Rayfield:CreateWindow({
+    Name = "Xeno Universal Script",
+    LoadingTitle = "Xeno Hub",
+    LoadingSubtitle = "by Venice",
+    ConfigurationSaving = { Enabled = true, FolderName = "XenoHub", FileName = "Config" },
+    KeySystem = false
+})
+
+-- Create Tabs
+local MainTab = Window:CreateTab("Combat", 4483362458)
+local VisualsTab = Window:CreateTab("Visuals", 4483362458)
+local SettingsTab = Window:CreateTab("Settings", 4483362458)
+
+-- == COMBAT TAB ==
+local AimbotSection = MainTab:CreateSection("Aimbot")
+
+AimbotSection:CreateToggle({
+    Name = "Enable Aimbot",
+    CurrentValue = false,
+    Flag = "AimbotToggle",
+    Callback = function(Value)
+        aimbotEnabled = Value
+    end,
+})
+
+AimbotSection:CreateToggle({
+    Name = "Team Check",
+    CurrentValue = false,
+    Flag = "TeamCheckToggle",
+    Callback = function(Value)
+        aimbotTeamCheck = Value
+    end,
+})
+
+AimbotSection:CreateDropdown({
+    Name = "Aim Part",
+    Options = {"Head", "HumanoidRootPart", "UpperTorso", "LowerTorso"},
+    CurrentOption = "Head",
+    Flag = "AimPartDropdown",
+    Callback = function(Option)
+        aimPart = Option
+    end,
+})
+
+AimbotSection:CreateSlider({
+    Name = "Field of View (FOV)",
+    Range = {10, 360},
+    Increment = 10,
+    Suffix = "°",
+    CurrentValue = 90,
+    Flag = "FovSlider",
+    Callback = function(Value)
+        fov = Value
+    end,
+})
+
+AimbotSection:CreateSlider({
+    Name = "Smoothness",
+    Range = {0.01, 1},
+    Increment = 0.01,
+    Suffix = "",
+    CurrentValue = 0.15,
+    Flag = "SmoothnessSlider",
+    Callback = function(Value)
+        smoothness = Value
+    end,
+})
+
+-- == VISUALS TAB ==
+local EspSection = VisualsTab:CreateSection("ESP")
+
+EspSection:CreateToggle({
+    Name = "Enable ESP",
+    CurrentValue = false,
+    Flag = "EspToggle",
+    Callback = function(Value)
+        espEnabled = Value
+        if not Value then
+            -- Remove ESP when disabled
+            for _, player in ipairs(Players:GetPlayers()) do
+                if player ~= LocalPlayer and player.Character and player.Character:FindFirstChildOfClass("Highlight") then
+                    player.Character:FindFirstChildOfClass("Highlight"):Destroy()
+                end
+            end
+        end
+    end,
+})
+
+EspSection:CreateColorPicker({
+    Name = "ESP Color",
+    Color = Color3.new(1, 0, 0),
+    Flag = "EspColorPicker",
+    Callback = function(Value)
+        espColor = Value
+    end,
+})
+
+local FullbrightSection = VisualsTab:CreateSection("Fullbright")
+
+FullbrightSection:CreateToggle({
+    Name = "Enable Fullbright",
+    CurrentValue = false,
+    Flag = "FullbrightToggle",
+    Callback = function(Value)
+        fullbrightEnabled = Value
+        if Value then
+            if fullbrightConnection then fullbrightConnection:Disconnect() end
+            fullbrightConnection = RunService.RenderStepped:Connect(function()
+                game.Lighting.ClockTime = 12
+                game.Lighting.FogEnd = 100000
+                game.Lighting.GlobalShadows = false
+                game.Lighting.Brightness = 2
+            end)
+        else
+            if fullbrightConnection then
+                fullbrightConnection:Disconnect()
+                fullbrightConnection = nil
+            end
+            -- Revert lighting settings
+            game.Lighting.ClockTime = 14.5
+            game.Lighting.FogEnd = 1000
+            game.Lighting.GlobalShadows = true
+            game.Lighting.Brightness = 1
+        end
+    end,
+})
+
+
+-- == CORE FUNCTIONS & LOOPS ==
+
+-- Aimbot Function
+local function getClosestPlayerToCursor()
+    local closestPlayer = nil
+    local shortestDistance = fov
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild(aimPart) then
+            if aimbotTeamCheck and player.Team == LocalPlayer.Team then
+                continue
+            end
+
+            local character = player.Character
+            local part = character[aimPart]
+            local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
+            
+            if onScreen then
+                local distance = (Vector2.new(screenPos.X, screenPos.Y) - Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)).Magnitude
+                if distance < shortestDistance then
+                    shortestDistance = distance
+                    closestPlayer = player
+                end
+            end
+        end
+    end
+
+    return closestPlayer
+end
+
+-- Main RenderStepped Loop
+RunService.RenderStepped:Connect(function()
+    -- Aimbot Logic
+    if aimbotEnabled and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+        local target = getClosestPlayerToCursor()
+        if target and target.Character and target.Character:FindFirstChild(aimPart) then
+            local targetPos = Camera:WorldToViewportPoint(target.Character[aimPart].Position)
+            local mousePos = UserInputService:GetMouseLocation()
+            local moveX = (targetPos.X - mousePos.X) * smoothness
+            local moveY = (targetPos.Y - mousePos.Y) * smoothness
+            mousemoveabs(moveX, moveY)
+        end
+    end
+end)
+
+-- ESP Logic
+Players.PlayerAdded:Connect(function(player)
+    player.CharacterAdded:Connect(function(character)
+        if espEnabled then
+            local highlight = Instance.new("Highlight")
+            highlight.Adornee = character
+            highlight.FillColor = espColor
+            highlight.OutlineColor = espColor
+            highlight.FillTransparency = 0.5
+            highlight.OutlineTransparency = 0
+            highlight.Parent = character
+        end
+    end)
+end)
+
+for _, player in ipairs(Players:GetPlayers()) do
+    if player ~= LocalPlayer then
+        player.CharacterAdded:Connect(function(character)
+            if espEnabled then
+                local highlight = Instance.new("Highlight")
+                highlight.Adornee = character
+                highlight.FillColor = espColor
+                highlight.OutlineColor = espColor
+                highlight.FillTransparency = 0.5
+                highlight.OutlineTransparency = 0
+                highlight.Parent = character
+            end
+        end)
+    end
+end
+
+-- Initial ESP check
+if espEnabled then
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character then
+            local highlight = Instance.new("Highlight")
+            highlight.Adornee = player.Character
+            highlight.FillColor = espColor
+            highlight.OutlineColor = espColor
+            highlight.FillTransparency = 0.5
+            highlight.OutlineTransparency = 0
+            highlight.Parent = player.Character
+        end
+    end
+end
+
+-- Update ESP Color on change
+local function updateEspColor()
+    if not espEnabled then return end
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player.Character and player.Character:FindFirstChildOfClass("Highlight") then
+            player.Character:FindFirstChildOfClass("Highlight").FillColor = espColor
+            player.Character:FindFirstChildOfClass("Highlight").OutlineColor = espColor
+        end
+    end
+end
+
+-- Hook into Rayfield's flag update system (if available) or check periodically
+spawn(function()
+    while wait(1) do
+        if espEnabled then
+            updateEspColor()
+        end
+    end
+end)
+
+Rayfield:LoadConfiguration()
